@@ -85,7 +85,14 @@ jobs:
           gcloud auth configure-docker gcr.io
 
       - name: Install yq
-        uses: frenck/action-setup-yq@v1
+        run: |
+          # Download the release binary directly (no GitHub API lookup, which gets
+          # rate-limited on shared runners) and retry on transient errors.
+          sudo curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+            -o /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          yq --version
 
       - name: Update version in source files
         run: |

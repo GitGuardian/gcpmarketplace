@@ -10,7 +10,7 @@ FROM gcr.io/cloud-marketplace-tools/k8s/deployer_helm/onbuild
 # Install yq for YAML parsing (used at runtime by prepare-gg-deployment.sh)
 RUN apt-get update && apt-get install -y wget && \
     ARCH=$(dpkg --print-architecture) && \
-    wget https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH} -O /usr/bin/yq && \
+    wget --tries=5 --waitretry=5 --retry-connrefused https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH} -O /usr/bin/yq && \
     chmod +x /usr/bin/yq
 
 # Copy chart, schema, and other files

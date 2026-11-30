@@ -5,13 +5,19 @@
 # copy and package the chart BEFORE any of our Dockerfile commands run.
 # See .github/workflows/build-images.yml for the version update step.
 #
+# Build yq from source with a patched Go toolchain: the prebuilt release binaries
+# embed the Go stdlib they were compiled with, which scanners flag (GO_STDLIB CVEs).
+# Keep GO_VERSION on a patched release (>= 1.27.4 / 1.26.11).
+ARG GO_VERSION=1.27.4
+ARG YQ_VERSION=v4.54.3
+FROM golang:${GO_VERSION} AS yq-build
+ARG YQ_VERSION
+RUN CGO_ENABLED=0 GOBIN=/out go install -trimpath -ldflags="-s -w" github.com/mikefarah/yq/v4@${YQ_VERSION}
+
 FROM gcr.io/cloud-marketplace-tools/k8s/deployer_helm/onbuild
 
-# Install yq for YAML parsing (used at runtime by prepare-gg-deployment.sh)
-RUN apt-get update && apt-get install -y wget && \
-    ARCH=$(dpkg --print-architecture) && \
-    wget https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH} -O /usr/bin/yq && \
-    chmod +x /usr/bin/yq
+# yq for YAML parsing (used at runtime by prepare-gg-deployment.sh)
+COPY --from=yq-build /out/yq /usr/bin/yq
 
 # Copy chart, schema, and other files
 COPY chart/gim /data/chart

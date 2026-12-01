@@ -59,8 +59,16 @@ jobs:
           # Extract major.minor from version (e.g., 2026.1.0 -> 2026.1)
           MAJOR_MINOR=$(echo "$VERSION" | cut -d. -f1,2)
 
+          # Only stable releases (X.Y.Z, no -rc suffix) move :major.minor and :latest
+          if echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            FLOATING="true"
+          else
+            FLOATING="false"
+          fi
+
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "major_minor=$MAJOR_MINOR" >> $GITHUB_OUTPUT
+          echo "floating=$FLOATING" >> $GITHUB_OUTPUT
           echo "channel=$CHANNEL" >> $GITHUB_OUTPUT
           echo "push=$PUSH" >> $GITHUB_OUTPUT
 
@@ -68,6 +76,7 @@ jobs:
           echo "Major.Minor: $MAJOR_MINOR"
           echo "Channel: $CHANNEL"
           echo "Push to registry: $PUSH"
+          echo "Move floating tags: $FLOATING"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -117,8 +126,8 @@ jobs:
           load: ${{ steps.version.outputs.push == 'false' }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:${{ steps.version.outputs.version }}
-            ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:${{ steps.version.outputs.major_minor }}
-            ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:latest
+            ${{ steps.version.outputs.floating == 'true' && format('{0}/{1}/{2}/deployer:{3}', env.REGISTRY, env.PROJECT_ID, env.REPOSITORY, steps.version.outputs.major_minor) || '' }}
+            ${{ steps.version.outputs.floating == 'true' && format('{0}/{1}/{2}/deployer:latest', env.REGISTRY, env.PROJECT_ID, env.REPOSITORY) || '' }}
           platforms: linux/amd64
           annotations: |
             com.googleapis.cloudmarketplace.product.service.name=${{ env.GCP_MARKETPLACE_SERVICE }}
@@ -136,7 +145,11 @@ jobs:
         run: |
           # The wrapper image is always the same (FROM scratch)
           # Copy from latest and add GCP Marketplace annotation
-          for TAG in "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.major_minor }}"; do
+          TAGS="${{ steps.version.outputs.version }}"
+          if [ "${{ steps.version.outputs.floating }}" = "true" ]; then
+            TAGS="$TAGS ${{ steps.version.outputs.major_minor }}"
+          fi
+          for TAG in $TAGS; do
             crane copy \
               "${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}:latest" \
               "${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}:${TAG}"
@@ -155,13 +168,16 @@ jobs:
           echo ""
           echo "🚀 Deployer image (built):"
           echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:${{ steps.version.outputs.version }}"
-          echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:${{ steps.version.outputs.major_minor }}"
-          echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:latest"
+          if [ "${{ steps.version.outputs.floating }}" = "true" ]; then
+            echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:${{ steps.version.outputs.major_minor }}"
+            echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/deployer:latest"
+          fi
           echo ""
           echo "🏷️  Wrapper image (tagged from latest):"
           echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}:${{ steps.version.outputs.version }}"
-          echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}:${{ steps.version.outputs.major_minor }}"
-          echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}:latest"
+          if [ "${{ steps.version.outputs.floating }}" = "true" ]; then
+            echo "  • ${{ env.REGISTRY }}/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}:${{ steps.version.outputs.major_minor }}"
+          fi
 
       - name: Output build status (PR)
         if: steps.version.outputs.push == 'false'

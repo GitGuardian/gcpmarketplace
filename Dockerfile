@@ -5,13 +5,22 @@
 # copy and package the chart BEFORE any of our Dockerfile commands run.
 # See .github/workflows/build-images.yml for the version update step.
 #
+# yq from Wolfi (rebuilt on patched Go) rather than the upstream binary (go1.27.3,
+# flagged as CVE-2026-97040). To bump: new yq-<ver>-r<N>.apk from
+# https://packages.wolfi.dev/os/x86_64/ and its sha256.
+FROM curlimages/curl:8.23.0 AS yq-wolfi
+ARG YQ_APK_VERSION=4.54.3-r1
+ARG YQ_APK_SHA256=4ac441218623e861d8508ce145cdb5d8d6f7d4723ed37d92811b8cade0658cd5
+RUN curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+        -o /tmp/yq.apk "https://packages.wolfi.dev/os/x86_64/yq-${YQ_APK_VERSION}.apk" \
+    && echo "${YQ_APK_SHA256}  /tmp/yq.apk" | sha256sum -c - \
+    && mkdir /tmp/yq && tar -xzf /tmp/yq.apk -C /tmp/yq usr/bin/yq \
+    && test -x /tmp/yq/usr/bin/yq
+
 FROM gcr.io/cloud-marketplace-tools/k8s/deployer_helm/onbuild
 
-# Install yq for YAML parsing (used at runtime by prepare-gg-deployment.sh)
-RUN apt-get update && apt-get install -y wget && \
-    ARCH=$(dpkg --print-architecture) && \
-    wget --tries=5 --waitretry=5 --retry-connrefused https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH} -O /usr/bin/yq && \
-    chmod +x /usr/bin/yq
+# yq for YAML parsing (used at runtime by prepare-gg-deployment.sh)
+COPY --from=yq-wolfi --chown=root:root /tmp/yq/usr/bin/yq /usr/bin/yq
 
 # Copy chart, schema, and other files
 COPY chart/gim /data/chart
